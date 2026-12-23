@@ -265,8 +265,7 @@ public class IdegaWebWarMojo extends WarMojo {
 	private void exctactResourcesFromJars(Collection<File> jarfiles) {
 		for (File fJarFile : jarfiles) {
 			String name = "";
-			try {
-				JarFile jarFile = new JarFile(fJarFile);
+			try (JarFile jarFile = new JarFile(fJarFile)) {
 				Enumeration<JarEntry> entries = jarFile.entries();
 				while (entries.hasMoreElements()) {
 					JarEntry entry = entries.nextElement();
@@ -274,7 +273,7 @@ public class IdegaWebWarMojo extends WarMojo {
 					//if(name.startsWith("properties")||name.startsWith("jsp")||name.startsWith("WEB-INF")||name.startsWith("resources")){
 					if(extractResourceFromJar(name)){
 
-						File file = null;
+						File file;
 						if(name.startsWith("properties") || name.startsWith("jsp") || name.startsWith("WEB-INF")) {
 							file = new File(getAndCreatePrivateBundleDir(fJarFile), name);
 						}
@@ -282,7 +281,10 @@ public class IdegaWebWarMojo extends WarMojo {
 							file = new File(getAndCreatePublicBundleDir(fJarFile), name);
 						}
 
-						//System.out.println(file.toString());
+						else {
+							// No bundle destination for this classpath resource.
+							continue;
+						}
 						if(entry.isDirectory()){
 							file.mkdirs();
 						}
@@ -297,11 +299,10 @@ public class IdegaWebWarMojo extends WarMojo {
 								}
 							}
 							file.createNewFile();
-							InputStream inStream = jarFile.getInputStream(entry);
-							FileOutputStream outStream = new FileOutputStream(file);
-							IOUtils.copy(inStream, outStream);
-							outStream.close();
-							inStream.close();
+							try (InputStream inStream = jarFile.getInputStream(entry);
+									FileOutputStream outStream = new FileOutputStream(file)) {
+								IOUtils.copy(inStream, outStream);
+							}
 
 						}
 					}
@@ -315,6 +316,13 @@ public class IdegaWebWarMojo extends WarMojo {
 	}
 
 	protected boolean extractResourceFromJar(String name){
+		// Leave dependency resources such as Google's google.p12 inside their JAR.
+		// Only private bundle paths have a destination for PKCS#12 files.
+		if (name.endsWith(".p12")) {
+			return (name.startsWith("WEB-INF/") || name.startsWith("properties/") || name.startsWith("jsp/"))
+					&& !name.contains("/../") && name.indexOf('\\') < 0;
+		}
+
 		if (isExtractResources()) {
 			if (
 				name.startsWith("resources/style") ||
@@ -331,8 +339,7 @@ public class IdegaWebWarMojo extends WarMojo {
 			name.equals("WEB-INF/customized-faces-config.xml") ||
 			name.equals("WEB-INF/config.xml") ||
 			name.equals("WEB-INF/urlrewrite.xml") ||
-			name.equals(XMLWebserviceConfigurationTool.PATH.substring(1)) ||
-			name.endsWith(".p12")
+			name.equals(XMLWebserviceConfigurationTool.PATH.substring(1))
 		) {
 			return true;
 		}
